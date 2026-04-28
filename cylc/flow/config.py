@@ -670,13 +670,23 @@ class WorkflowConfig:
                 'Queues contain tasks not defined in'
                 f' runtime: {implicit_q_msg}{truncation_msg}'
             )
+    
+    def _check_graph_only_comments(self) -> bool:
+        """Check if graph contains only comments"""
+        for graph_string in self.cfg['scheduling']['graph'].values():
+            if re.search(r'^\s*[^#\s]', graph_string, re.MULTILINE):
+                return False
+        return True
 
     def prelim_process_graph(self) -> None:
         """Ensure graph is not empty; set integer cycling mode and icp/fcp = 1
         for simplest "R1 = foo" type graphs.
         """
         graphdict = self.cfg['scheduling']['graph']
-        if not any(graphdict.values()):
+        if (
+            not any(graphdict.values()) or
+            self._check_graph_only_comments()
+        ):
             raise WorkflowConfigError('No workflow dependency graph defined.')
 
         if (
