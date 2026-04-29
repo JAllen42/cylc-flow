@@ -840,20 +840,31 @@ def test_stopcp_after_fcp(
 
 
 @pytest.mark.parametrize(
-    'scheduling_cfg, scheduling_expected, expected_err',
+    'scheduling_cfg, graph_only_comments, scheduling_expected, expected_err',
     [
         pytest.param(
             {
                 'graph': {}
             },
+            lambda : True,
             None,
             (WorkflowConfigError, "No workflow dependency graph defined"),
             id="Empty graph"
         ),
         pytest.param(
             {
+                'graph': {'R1': '# Only a comment here'}
+            },
+            lambda : True,
+            None,
+            (WorkflowConfigError, "No workflow dependency graph defined"),
+            id="Empty graph with comments"
+        ),
+        pytest.param(
+            {
                 'graph': {'R1': 'foo'}
             },
+            lambda : False,
             {
                 'cycling mode': 'integer',
                 'initial cycle point': '1',
@@ -865,9 +876,24 @@ def test_stopcp_after_fcp(
         ),
         pytest.param(
             {
+                'graph': {'R1': '# A comment\nfoo'}
+            },
+            lambda : False,
+            {
+                'cycling mode': 'integer',
+                'initial cycle point': '1',
+                'final cycle point': '1',
+                'graph': {'R1': '# A comment\nfoo'}
+            },
+            None,
+            id="Pure acyclic graph with comments"
+        ),
+        pytest.param(
+            {
                 'cycling mode': "",
                 'graph': {'R1': 'foo'}
             },
+            lambda : False,
             {
                 'cycling mode': "",
                 'graph': {'R1': 'foo'}
@@ -879,6 +905,7 @@ def test_stopcp_after_fcp(
             {
                 'graph': {'R1': 'foo', 'R2': 'bar'}
             },
+            lambda : False,
             {
                 'graph': {'R1': 'foo', 'R2': 'bar'}
             },
@@ -889,6 +916,7 @@ def test_stopcp_after_fcp(
 )
 def test_prelim_process_graph(
         scheduling_cfg: Dict[str, Any],
+        graph_only_comments: Callable[[], bool],
         scheduling_expected: Optional[Dict[str, Any]],
         expected_err: Optional[Tuple[Type[Exception], str]]):
     """Test WorkflowConfig.prelim_process_graph().
@@ -899,9 +927,10 @@ def test_prelim_process_graph(
             processing.
         expected_err: Exception class expected to be raised plus the message.
     """
-    mock_config = SimpleNamespace(cfg={
-        'scheduling': scheduling_cfg
-    })
+    mock_config = SimpleNamespace(
+        cfg={'scheduling': scheduling_cfg},
+        _check_graph_only_comments=graph_only_comments
+        )
 
     if expected_err:
         err, msg = expected_err
@@ -911,6 +940,48 @@ def test_prelim_process_graph(
     else:
         WorkflowConfig.prelim_process_graph(mock_config)
         assert mock_config.cfg['scheduling'] == scheduling_expected
+
+
+@pytest.mark.parametrize(
+    'scheduling_cfg, expected',
+    [
+        pytest.param(
+            {
+                'graph': {'R1': '# Only a comment here'}
+            },
+            True,
+            id="Empty graph with comments"
+        ),
+        pytest.param(
+            {
+                'graph': {'R1': '# A comment\n \n\t\n\n# Another comment'}
+            },
+            True,
+            id="Empty graph with comments and blank lines"
+        ),
+        pytest.param(
+            {
+                'graph': {'R1': '# A comment\n \n\t\n\nfoo'}
+            },
+            False,
+            id="Pure acyclic graph with comments"
+        ),
+    ]
+)
+def test_check_graph_only_comments(
+        scheduling_cfg: Dict[str, Any],
+        expected: bool):
+    """Test WorkflowConfig._check_graph_only_comments().
+
+    Params:
+        scheduling_cfg: 'scheduling' section of workflow config.
+        expected: The Boolean returned by _check_graph_only_comments.
+    """
+    mock_config = SimpleNamespace(cfg={
+        'scheduling': scheduling_cfg
+    })
+
+    assert WorkflowConfig._check_graph_only_comments(mock_config) == expected
 
 
 def test_utc_mode(caplog, mock_glbl_cfg):
